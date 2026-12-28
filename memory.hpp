@@ -1,35 +1,39 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace memory {
-    /**
-     * @brief Scans the target process for a byte pattern starting from `base_address`.
-     *        Wildcards are represented by "?" or "??". Example: "48 8B 05 ? ? ? ?".
-     * @param process_handle Handle to the target process (must have read access).
-     * @param base_address   Starting address for the scan (usually module base).
-     * @param pattern        Space-separated hex string with optional wildcards.
-     * @return Address of the first match, or 0 if not found.
-     */
-    uintptr_t pattern_scan(HANDLE process_handle, uintptr_t base_address, const std::string& pattern);
 
-    /**
-     * @brief Resolves a RIP-relative address (x64).
-     *        Used for instructions like `lea rax, [rip + disp32]`.
-     *        The displacement is read 3 bytes after `instruction_address`.
-     *        Final address = instruction_address + 7 + disp32.
-     * @param process_handle       Handle to the target process.
-     * @param instruction_address  Address of the instruction.
-     * @return Resolved absolute address, or 0 on failure.
-     */
-    uintptr_t get_rip_relative_address(HANDLE process_handle, uintptr_t instruction_address);
+    struct module_info {
+        uintptr_t   base = 0;
+        size_t      size = 0;
+        std::string path;
+        uint32_t    timestamp = 0;
+    };
 
-    /**
-     * @brief Reads a 64-bit pointer from the target process.
-     * @param process_handle  Handle to the target process.
-     * @param address         Address containing the pointer.
-     * @return Value of the pointer, or 0 if read failed.
-     */
-    uintptr_t dereference_pointer(HANDLE process_handle, uintptr_t address);
+    struct pattern {
+        std::vector<uint8_t> bytes;
+        std::vector<uint8_t> mask; // 1 = exact, 0 = wildcard
+    };
+
+    bool read(HANDLE h, uintptr_t addr, void* buf, size_t size);
+
+    template <typename T>
+    bool read(HANDLE h, uintptr_t addr, T& out) {
+        return read(h, addr, &out, sizeof(T));
+    }
+
+    bool get_main_module(HANDLE h, module_info& out);
+    bool get_section_range(HANDLE h, uintptr_t base, const char* name, uintptr_t& start, size_t& size);
+    bool compile_pattern(const char* sig, pattern& out);
+    std::vector<uintptr_t> scan(HANDLE h, uintptr_t start, size_t size, const pattern& p, size_t max_hits);
+    bool resolve_rip(HANDLE h, uintptr_t instr, int disp_off, int instr_len, uintptr_t& out);
+    bool deref(HANDLE h, uintptr_t addr, uintptr_t& out);
+    bool is_readable(HANDLE h, uintptr_t addr, size_t size);
+    bool in_module(uintptr_t addr, const module_info& m);
+    std::string protection_name(DWORD protect);
+
 }
